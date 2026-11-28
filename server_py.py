@@ -91,6 +91,7 @@ app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
 # file can live outside the project directory (e.g., on D:\models\...).
 MODEL_PATH_ENV = os.getenv('MODEL_PATH', '').strip()
 MODEL_H5_ENV = os.getenv('MODEL_H5_PATH', '').strip()
+HF_MODEL_URL = os.getenv('HF_MODEL_URL', '').strip()
 proj_dir = os.path.dirname(__file__)
 
 if MODEL_PATH_ENV:
@@ -158,6 +159,34 @@ def load_model_and_labels():
     try:
         model_candidates = [MODEL_PATH_KERAS, MODEL_PATH_H5]
         model_path = next((p for p in model_candidates if os.path.exists(p)), None)
+
+        # Model files are intentionally excluded from Git. When configured,
+        # fetch the public/private Hugging Face resolve URL into the container
+        # before loading it. HF_TOKEN is optional for public repositories.
+        if model_path is None and HF_MODEL_URL:
+            download_path = MODEL_PATH_KERAS
+            os.makedirs(os.path.dirname(download_path) or proj_dir, exist_ok=True)
+            partial_path = f'{download_path}.part'
+            headers = {}
+            hf_token = os.getenv('HF_TOKEN', '').strip()
+            if hf_token:
+                headers['Authorization'] = f'Bearer {hf_token}'
+            print('Downloading Keras model from Hugging Face...')
+            try:
+                with requests.get(HF_MODEL_URL, headers=headers, stream=True, timeout=(20, 900)) as response:
+                    response.raise_for_status()
+                    with open(partial_path, 'wb') as model_file:
+                        for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
+                            if chunk:
+                                model_file.write(chunk)
+                os.replace(partial_path, download_path)
+                model_path = download_path
+                print('Hugging Face model downloaded to', model_path)
+            except Exception:
+                if os.path.exists(partial_path):
+                    os.remove(partial_path)
+                raise
+
         ACTIVE_MODEL_PATH = model_path
 
         if model_path:
