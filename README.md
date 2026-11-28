@@ -22,6 +22,26 @@ and redeploy. The Blueprint starts on Render's free plan for testing. TensorFlow
 can be memory-intensive, so switch to a plan with at least 2 GB RAM only if the
 free service runs out of memory.
 
+## Deploy to Enzonic Python hosting
+
+Use Enzonic's **Python hosting server** for this model-backed app. Enzonic
+Deploy detects Flask as serverless functions; this app loads TensorFlow and the
+model when `server_py.py` runs as a persistent process.
+
+1. Create a Python server from this GitHub repository (not an Enzonic Deploy
+   Flask project) and select Python 3.12.
+2. Set the startup command to `python -u server_py.py`.
+3. Add `HF_MODEL_URL` with the Hugging Face `resolve/main` URL for
+   `plant_disease_model.keras`.
+4. Add `KERAS_BACKEND=tensorflow` and `MODEL_INPUT_MODE=raw`. Add
+   `OPENAI_API_KEY` only if you want the AI chat/advice features.
+5. Use a server plan with more than 512 MB RAM; 2 GB is a safer starting point
+   for TensorFlow and the model. After startup, `/health` should return
+   `model_loaded: true`.
+
+The project uses `tensorflow-cpu` and Pillow for image annotation to avoid
+installing the larger GPU-enabled TensorFlow package and OpenCV.
+
 This project exposes a simple Flask API that loads a Keras model and provides an endpoint to predict an uploaded image.
 
 Files:

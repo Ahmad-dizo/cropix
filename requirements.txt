@@ -1,9 +1,8 @@
 flask
 flask-cors
-tensorflow
+tensorflow-cpu==2.21.0
 keras>=3.14.0,<4.0.0
 Pillow
 numpy
 python-dotenv
 requests
-opencv-python-headless

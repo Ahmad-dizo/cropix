@@ -36,7 +36,6 @@ except Exception:
     keras = None
 from PIL import Image, ImageDraw
 import numpy as np
-import cv2
 import base64
 from io import BytesIO
 
@@ -250,8 +249,14 @@ def load_model_and_labels():
             labels = None
             print(f'No labels file found at: {LABELS_PATH}')
             print(f'Files in /app: {os.listdir("/app") if os.path.exists("/app") else "N/A"}')
+        if model is None:
+            raise RuntimeError(
+                'Plant disease model failed to load. Check HF_MODEL_URL, model access, '
+                'TensorFlow installation, and available server memory.'
+            )
     except Exception as e:
         print('Error loading model or labels:', e)
+        raise
 
 
 def preprocess_image(image_file, target_size=(224,224)):
@@ -302,8 +307,10 @@ def generate_grad_cam(model, img_array, pred_index, target_size=(224, 224)):
         heatmap = conv_outputs @ pooled_grads[..., tf.newaxis]
         heatmap = tf.squeeze(heatmap)
         
-        # Normalize heatmap
-        heatmap = (heatmap - tf.reduce_min(heatmap)) / (tf.reduce_max(heatmap) - tf.reduce_min(heatmap))
+        # Normalize heatmap and avoid division by zero for flat activations.
+        heatmap_min = tf.reduce_min(heatmap)
+        heatmap_range = tf.reduce_max(heatmap) - heatmap_min
+        heatmap = tf.where(heatmap_range > 1e-8, (heatmap - heatmap_min) / heatmap_range, tf.zeros_like(heatmap))
         heatmap = heatmap.numpy()
         
         return heatmap
@@ -318,36 +325,33 @@ def create_annotated_image(original_image, heatmap, output_size=(224, 224)):
     Overlay heatmap on the original image to show disease location
     """
     try:
-        # Convert PIL image to numpy
-        img_np = np.array(original_image)
-        
-        # Resize heatmap to match image size
-        heatmap_resized = cv2.resize(heatmap, output_size)
-        
-        # Normalize heatmap to 0-255
-        heatmap_normalized = (heatmap_resized * 255).astype(np.uint8)
-        
-        # Apply color map (red for affected areas)
-        heatmap_color = cv2.applyColorMap(heatmap_normalized, cv2.COLORMAP_JET)
-        heatmap_color = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB)
-        
-        # Blend heatmap with original image (30% heatmap, 70% original)
-        annotated = cv2.addWeighted(img_np, 0.7, heatmap_color, 0.3, 0)
-        
-        # Draw a circle around the most affected area
-        # Find contours in heatmap
-        _, thresh = cv2.threshold(heatmap_normalized, heatmap_normalized.max() * 0.6, 255, cv2.THRESH_BINARY)
-        contours, _ = cv2.findContours(thresh, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-        
-        if contours:
-            # Get the largest contour
-            largest_contour = max(contours, key=cv2.contourArea)
-            (x, y), radius = cv2.minEnclosingCircle(largest_contour)
-            x, y, radius = int(x), int(y), int(radius)
-            
-            # Draw circle on annotated image
-            cv2.circle(annotated, (x, y), radius + 10, (0, 255, 0), 3)  # Green circle
-        
+        heatmap_image = Image.fromarray(np.uint8(np.clip(heatmap, 0, 1) * 255))
+        heatmap_resized = np.asarray(
+            heatmap_image.resize(output_size, Image.Resampling.BILINEAR),
+            dtype=np.float32
+        ) / 255.0
+
+        # Apply a lightweight JET-style color map without OpenCV.
+        red = np.clip(1.5 - np.abs(4 * heatmap_resized - 3), 0, 1)
+        green = np.clip(1.5 - np.abs(4 * heatmap_resized - 2), 0, 1)
+        blue = np.clip(1.5 - np.abs(4 * heatmap_resized - 1), 0, 1)
+        heatmap_color = np.stack((red, green, blue), axis=-1) * 255
+
+        original = np.asarray(original_image.resize(output_size), dtype=np.float32)
+        annotated = np.clip(original * 0.7 + heatmap_color * 0.3, 0, 255).astype(np.uint8)
+
+        # Outline the bounding ellipse of the strongest activated region.
+        threshold = heatmap_resized.max() * 0.6
+        rows, columns = np.where(heatmap_resized >= threshold)
+        if heatmap_resized.max() > 1e-8 and rows.size and columns.size:
+            left = max(0, int(columns.min()) - 10)
+            top = max(0, int(rows.min()) - 10)
+            right = min(output_size[0] - 1, int(columns.max()) + 10)
+            bottom = min(output_size[1] - 1, int(rows.max()) + 10)
+            annotated_image = Image.fromarray(annotated)
+            ImageDraw.Draw(annotated_image).ellipse((left, top, right, bottom), outline=(0, 255, 0), width=3)
+            annotated = np.asarray(annotated_image)
+
         return annotated
         
     except Exception as e:
