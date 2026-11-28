@@ -1,5 +1,29 @@
 # Flask Plant Disease Prediction API
 
+## Deploy to Northflank
+
+The repository is set up to build a Docker image with Gunicorn and the model
+downloaded from Hugging Face during the image build.
+
+1. In Northflank, create a project and connect the GitHub account that owns
+   `Ahmad-dizo/cropix`.
+2. Create a **Combined** service using repository `cropix`, branch `main`, and
+   build type **Dockerfile**. Set Dockerfile path to `/Dockerfile` and build
+   context to `/`.
+3. Expose container port `5000` as public HTTP. The container listens on this
+   port and serves both the website and its API.
+4. Set `KERAS_BACKEND=tensorflow` and `MODEL_INPUT_MODE=raw`. Add
+   `OPENAI_API_KEY` as a secret only if you want AI chat/advice.
+5. Choose at least 2 GB RAM and one CPU for the model. Use the `/health` path
+   for the service health check. When deployment is ready, `/health` returns
+   `model_loaded: true`.
+
+The public Hugging Face model is downloaded during the Docker build, so no
+`HF_TOKEN` or runtime `HF_MODEL_URL` is required. Northflank's free Sandbox
+includes up to $20/month of resource usage; the 1 CPU / 2 GB plan can exceed
+that amount if it runs all month, so check the resource estimate before leaving
+the service running continuously.
+
 ## Deploy to Render
 
 This repository is configured for a Docker web service through `render.yaml`.

@@ -15,13 +15,16 @@ RUN python -m pip install --no-cache-dir --upgrade pip && \
 
 COPY . .
 
-# The model stays in Hugging Face, not in the Git repository.  Download it
-# while Render builds the image so the service can start immediately.
+# Keep the model in Hugging Face rather than Git, and include it in the
+# container image so the service does not download it on every restart.
 ARG MODEL_URL=https://huggingface.co/ahmaddizo/crophix-plant-disease-model/resolve/main/plant_disease_model.keras
 ENV MODEL_URL=${MODEL_URL}
 RUN python download_model.py
 
-ENV PORT=5000
+ENV PORT=5000 \
+    KERAS_BACKEND=tensorflow \
+    TF_NUM_INTRAOP_THREADS=1 \
+    TF_NUM_INTEROP_THREADS=1
 EXPOSE 5000
 
-CMD ["python", "-u", "server_py.py"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 1 --timeout 900 --access-logfile - --error-logfile - wsgi:app"]

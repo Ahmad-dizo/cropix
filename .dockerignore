@@ -7,10 +7,13 @@ __pycache__
 .git
 .idea
 .vscode
+.env
+*.env
+api.env
+*.keras
+*.h5
+*.hdf5
 node_modules
 plantvillage dataset
 dist
 build
-*.keras
-*.h5
-*.hdf5
